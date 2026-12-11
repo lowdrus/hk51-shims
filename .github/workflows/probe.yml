@@ -1,0 +1,14 @@
+name: probe
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    strategy:
+      matrix:
+        os: [macos-26, macos-latest, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: |
+          sw_vers; uname -m
+          ls -d /Applications/Xcode* || true
+          xcodebuild -version || true
