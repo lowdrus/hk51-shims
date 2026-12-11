@@ -1,0 +1,54 @@
+# HK51: compila os shims do hao-patcher v0.0.1-beta.1 (codigo MIT do proprio HAO) em macOS.
+# Nenhum arquivo da Apple entra neste repositorio: o codigo vem dos repositorios publicos do lythka no momento do build.
+name: shims
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - name: Fontes (hao-patcher v0.0.1-beta.1 e hao-runtime 33a0a04)
+        run: |
+          git clone --quiet --branch v0.0.1-beta.1 --depth 1 https://github.com/lythka/hao-patcher.git hp
+          git clone --quiet https://github.com/lythka/hao-runtime.git hr
+          git -C hr checkout --quiet 33a0a04
+          git -C hp rev-parse HEAD; git -C hr rev-parse HEAD
+          xcrun clang --version; xcrun --show-sdk-version; sw_vers
+      - name: Compilar
+        run: |
+          set -euxo pipefail
+          OUT="$PWD/out"; mkdir -p "$OUT"
+          P=hp/patches
+          # display_state_shim (tools/display-state-shim r4)
+          (cd hp/tools/display-state-shim && xcrun clang -arch x86_64 -mmacosx-version-min=26.0 -O2 -Wall -Wextra -dynamiclib \
+            -o "$OUT/dss_shim.dylib" -install_name /usr/local/lib/dss_shim.dylib src/dss_shim.c src/dss_convert.c stubs/CoreDisplay.tbd)
+          # windowserver_filter_shim
+          xcrun clang -arch x86_64 -mmacosx-version-min=26.0 -O2 -Wall -Wextra -Werror -dynamiclib -framework QuartzCore \
+            -Wl,-not_for_dyld_shared_cache -install_name /usr/lib/windowserver_filter.dylib \
+            $P/golden-gate-windowserver-filter/src/filter_shim.c -o "$OUT/windowserver_filter.dylib"
+          # corespotlight_compat_shim
+          xcrun clang -arch x86_64 -mmacosx-version-min=26.0 -O2 -Wall -Wextra -Werror -dynamiclib -fobjc-arc -framework Foundation \
+            -framework CoreSpotlight -Wl,-not_for_dyld_shared_cache -install_name /usr/lib/corespotlight_compat.dylib \
+            $P/golden-gate-corespotlight-compat/src/corespotlight_compat.m -o "$OUT/corespotlight_compat.dylib"
+          # corewifi_compat (so a compilacao; as checagens de cobertura precisam do sistema 26B131 e rodam depois, no guest)
+          C=$P/golden-gate-userspace/src/corewifi
+          xcrun clang -arch x86_64 -mmacosx-version-min=26.0 -O2 -Wall -Wextra -Werror -fobjc-arc -dynamiclib -fvisibility=hidden \
+            -Wl,-not_for_dyld_shared_cache -install_name /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi \
+            -compatibility_version 1.0.0 -current_version 1006.2.0 -Wl,-reexport_library,$C/CoreWiFiTahoe.tbd -framework Foundation \
+            $C/corewifi_compat.m -o "$OUT/corewifi_compat.dylib"
+          for f in "$OUT"/*.dylib; do codesign -f -s - "$f"; done
+          # codeid_carrier (o proprio make do patcher; reprodutivel por projeto)
+          python3 $P/golden-gate-userspace/src/codeid/make "$OUT/codeid" --hao-runtime "$PWD/hr"
+          cd "$OUT" && find . -type f | sort | xargs shasum -a 256 | tee SHA256SUMS
+      - name: Comparar com os pins oficiais da beta.1
+        run: |
+          cd out
+          check(){ got=$(shasum -a 256 "$1" | cut -d' ' -f1); [ "$got" = "$2" ] && echo "IGUAL  $1" || echo "DIFERE $1 ($got)"; }
+          check dss_shim.dylib 187c53cd08ac6ab27ece99fb1fdd8d154e7153b5d85f7e0dffdc0ba876c8d636
+          check windowserver_filter.dylib 6cc11d3b15a93ef971448dd6bcfdecc23b3775d2573fc6a9d639cdf6e4653cf0
+          check corespotlight_compat.dylib 7f7f5fcc7a732a7bcc04401ce8adf8361f15d6d41c64ab7b078ccbdb8e509200
+          check corewifi_compat.dylib ce944f715e31d8eec567f811c2b903be3bdb99b8a870bccb63b5a3b5b67c708b
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hk51-shims
+          path: out
