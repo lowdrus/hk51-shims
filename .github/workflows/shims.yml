@@ -10,8 +10,9 @@ jobs:
       - name: Fontes (hao-patcher v0.0.1-beta.1 e hao-runtime 33a0a04)
         run: |
           git clone --quiet --branch v0.0.1-beta.1 --depth 1 https://github.com/lythka/hao-patcher.git hp
-          git clone --quiet https://github.com/lythka/hao-runtime.git hr
-          git -C hr checkout --quiet 33a0a04
+          git init --quiet hr
+          git -C hr fetch --quiet --depth 1 https://github.com/lythka/hao-runtime.git 33a0a0404d3f5c3008c79e295026ea99bee563eb
+          git -C hr checkout --quiet FETCH_HEAD
           git -C hp rev-parse HEAD; git -C hr rev-parse HEAD
           xcrun clang --version; xcrun --show-sdk-version; sw_vers
       - name: Compilar
