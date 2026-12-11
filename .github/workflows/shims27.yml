@@ -1,0 +1,45 @@
+# HK51: rebuild hao-patcher v0.0.1-beta.1's "ours" assets with Xcode 27.2 (27B52), as tools/asset-build/README.md
+# says they were made, and compare each with its pinned row (asset-build exits 1 when the sha256 is not the row's).
+# Only HAO source from lythka's public repositories goes in; no Apple file is uploaded.
+name: shims27
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Sources and toolchain
+        run: |
+          ls -d /Applications/Xcode* || true
+          X=$(ls -d /Applications/Xcode_27.2*.app 2>/dev/null | head -1)
+          [ -n "$X" ] && sudo xcode-select -s "$X/Contents/Developer"
+          xcodebuild -version; xcrun clang --version; xcrun --show-sdk-version; sw_vers; git --version
+          git clone --quiet --branch v0.0.1-beta.1 --depth 1 https://github.com/lythka/hao-patcher.git hp
+          git init --quiet hr
+          git -C hr fetch --quiet --depth 1 https://github.com/lythka/hao-runtime.git 33a0a0404d3f5c3008c79e295026ea99bee563eb
+          git -C hr checkout --quiet FETCH_HEAD
+          python3.14 -I hp/tools/asset-build/asset-build list || true
+      - name: Build and compare
+        run: |
+          cd hp; mkdir -p ../out
+          for row in display_state_shim windowserver_filter_shim corespotlight_compat_shim corewifi_compat codeid_carrier fl; do
+            echo "== $row"
+            python3.14 -I tools/asset-build/asset-build $row ../out/$row --hao-runtime "$PWD/../hr" 2>&1 | tail -5; echo "rc=${PIPESTATUS[0]} $row" | tee -a ../out/RESULTS.txt
+          done
+      - name: oclp_source
+        run: |
+          cd hp
+          python3.14 -I tools/asset-build/asset-build oclp_source ../out/oclp_source 2>&1 | tail -5; echo "rc=${PIPESTATUS[0]} oclp_source" | tee -a ../out/RESULTS.txt
+      - name: Summary
+        if: always()
+        run: |
+          cat out/RESULTS.txt || true
+          cd out && find . -type f ! -name '*.tar' | sort | xargs shasum -a 256 > SHA256SUMS; cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hk51-shims27
+          path: out
